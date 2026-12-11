@@ -1,0 +1,377 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<!-- Refresca cada 15 segundos por si Opera Mini 4 pausa el JavaScript -->
+<meta http-equiv="refresh" content="15" />
+<title>Reloj Navidad</title>
+<style type="text/css">
+body {
+  background-color: #5A0A14;
+  color: #FFFFFF;
+  font-family: monospace, sans-serif;
+  text-align: center;
+  margin: 4px;
+  padding: 0;
+}
+.titulo {
+  color: #FFD700;
+  font-size: 12px;
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+.caja {
+  background-color: #2E0409;
+  border: 2px solid #FFD700;
+  padding: 6px 2px;
+  margin: 4px 0;
+}
+.reloj {
+  font-size: 20px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+.fecha {
+  font-size: 11px;
+  color: #A8E6CF;
+  margin-top: 3px;
+}
+.estado {
+  font-size: 11px;
+  color: #FFFFFF;
+  margin-top: 4px;
+}
+.festejo-on {
+  font-size: 12px;
+  font-weight: bold;
+  color: #FFD700;
+  background-color: #147A37;
+  padding: 2px 4px;
+}
+.festejo-off {
+  font-size: 12px;
+  font-weight: bold;
+  color: #5A0A14;
+  background-color: #FFD700;
+  padding: 2px 4px;
+}
+.red {
+  font-size: 10px;
+  color: #FFE082;
+  margin-top: 3px;
+}
+.fila-botones {
+  margin-top: 5px;
+}
+.boton {
+  display: inline-block;
+  background-color: #147A37;
+  color: #FFFFFF;
+  text-decoration: none;
+  font-size: 10px;
+  font-weight: bold;
+  padding: 4px 5px;
+  border: 1px solid #FFD700;
+  margin: 1px;
+}
+.boton-ajuste {
+  background-color: #8B1A24;
+  padding: 4px 5px;
+}
+.boton-reset {
+  background-color: #4A3B00;
+  padding: 4px 5px;
+}
+.boton-test {
+  background-color: #1F4E78;
+  padding: 4px 6px;
+}
+</style>
+</head>
+<body onload="iniciar()">
+
+<div id="titulo" class="titulo">* FELIZ NAVIDAD *</div>
+
+<div class="caja">
+  <div id="hora" class="reloj">00:00:00</div>
+  <div id="fecha" class="fecha">Cargando...</div>
+</div>
+
+<div id="estado" class="estado">Listo p/ 00:00:00</div>
+<div id="red" class="red">Sincronizando...</div>
+
+<div class="fila-botones">
+  <a href="#menos" class="boton boton-ajuste" onclick="ajustarSegundos(-1); return false;">-1s</a>
+  <a href="#reset" class="boton boton-reset" onclick="resetearAjuste(); return false;">0s</a>
+  <a href="#mas" class="boton boton-ajuste" onclick="ajustarSegundos(1); return false;">+1s</a>
+  <a href="#sync" class="boton" onclick="sincronizarApi(); return false;">Sync</a>
+  <a href="#test" class="boton boton-test" onclick="ciclarTest(); return false;">Test</a>
+</div>
+
+<script type="text/javascript">
+var meses = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
+var apiOffsetMs = 0;
+var ajusteManualSeg = 0;
+var sincronizado = false;
+
+// Estado de simulacion: 0 = real, 1 = 24 Dic 23:59:50, 2 = 31 Dic 23:59:50
+var estadoTest = 0;
+var simOffsetMs = 0;
+
+function dos(n) {
+  return (n < 10) ? ("0" + n) : ("" + n);
+}
+
+function guardarCookie(nombre, valor, dias) {
+  var expira = "";
+  if (dias !== null) {
+    var d = new Date();
+    d.setTime(d.getTime() + (dias * 24 * 60 * 60 * 1000));
+    expira = "; expires=" + d.toGMTString();
+  }
+  document.cookie = nombre + "=" + valor + expira + "; path=/";
+}
+
+function borrarCookie(nombre) {
+  guardarCookie(nombre, "", -1);
+}
+
+function leerCookie(nombre) {
+  var prefijo = nombre + "=";
+  var partes = document.cookie.split(';');
+  for (var i = 0; i < partes.length; i++) {
+    var c = partes[i];
+    while (c.charAt(0) === ' ') {
+      c = c.substring(1, c.length);
+    }
+    if (c.indexOf(prefijo) === 0) {
+      return c.substring(prefijo.length, c.length);
+    }
+  }
+  return null;
+}
+
+function cargarEstadoCookies() {
+  var cManual = leerCookie("navidad_manual_seg");
+  if (cManual !== null && cManual !== "") {
+    var valManual = parseInt(cManual, 10);
+    if (!isNaN(valManual)) {
+      ajusteManualSeg = valManual;
+    }
+  }
+
+  var cApi = leerCookie("navidad_api_ms");
+  if (cApi !== null && cApi !== "") {
+    var valApi = parseInt(cApi, 10);
+    if (!isNaN(valApi)) {
+      apiOffsetMs = valApi;
+      sincronizado = true;
+    }
+  }
+}
+
+function leerNumeroJson(texto, clave) {
+  var patron = '"' + clave + '":';
+  var idx = texto.indexOf(patron);
+  if (idx === -1) return -1;
+  var pos = idx + patron.length;
+  while (pos < texto.length && texto.charAt(pos) === ' ') {
+    pos++;
+  }
+  var numStr = "";
+  while (pos < texto.length && texto.charAt(pos) >= '0' && texto.charAt(pos) <= '9') {
+    numStr += texto.charAt(pos);
+    pos++;
+  }
+  return numStr.length > 0 ? parseInt(numStr, 10) : -1;
+}
+
+function textoAjusteManual() {
+  if (ajusteManualSeg === 0) return "";
+  var signo = (ajusteManualSeg > 0) ? "+" : "";
+  return " (" + signo + ajusteManualSeg + "s)";
+}
+
+function ajustarSegundos(delta) {
+  ajusteManualSeg += delta;
+  if (ajusteManualSeg === 0) {
+    borrarCookie("navidad_manual_seg");
+  } else {
+    guardarCookie("navidad_manual_seg", ajusteManualSeg, 30);
+  }
+  var signo = (ajusteManualSeg > 0) ? "+" : "";
+  document.getElementById("red").innerHTML = "Ajuste: " + signo + ajusteManualSeg + "s";
+  actualizar();
+}
+
+function resetearAjuste() {
+  ajusteManualSeg = 0;
+  borrarCookie("navidad_manual_seg");
+  document.getElementById("red").innerHTML = (estadoTest > 0 ? "Test activo" : (sincronizado ? "API OK" : "Hora local")) + " (Reset 0s)";
+  actualizar();
+}
+
+function ciclarTest() {
+  estadoTest = (estadoTest + 1) % 3;
+  var ahoraReal = new Date().getTime();
+
+  if (estadoTest === 1) {
+    var anio24 = new Date(ahoraReal + apiOffsetMs).getFullYear();
+    var target24 = new Date(anio24, 11, 24, 23, 59, 50, 0).getTime();
+    simOffsetMs = target24 - ahoraReal;
+    document.getElementById("red").innerHTML = "Test 24/12 23:59:50";
+  } else if (estadoTest === 2) {
+    var anio31 = new Date(ahoraReal + apiOffsetMs).getFullYear();
+    var target31 = new Date(anio31, 11, 31, 23, 59, 50, 0).getTime();
+    simOffsetMs = target31 - ahoraReal;
+    document.getElementById("red").innerHTML = "Test 31/12 23:59:50";
+  } else {
+    simOffsetMs = 0;
+    document.getElementById("red").innerHTML = (sincronizado ? "API OK" : "Hora local") + textoAjusteManual();
+  }
+  actualizar();
+}
+
+function sincronizarApi() {
+  estadoTest = 0;
+  simOffsetMs = 0;
+  var elRed = document.getElementById("red");
+  elRed.innerHTML = "Consultando API...";
+
+  var xhr = null;
+  if (window.XMLHttpRequest) {
+    xhr = new XMLHttpRequest();
+  } else if (window.ActiveXObject) {
+    xhr = new ActiveXObject("Microsoft.XMLHTTP");
+  }
+
+  if (!xhr) {
+    elRed.innerHTML = "Hora local" + textoAjusteManual();
+    return;
+  }
+
+  var tInicio = new Date().getTime();
+  var url = "https://timeapi.io/api/time/current/zone?timeZone=America%2FArgentina%2FBuenos_Aires&t=" + tInicio;
+
+  xhr.onreadystatechange = function() {
+    if (xhr.readyState === 4) {
+      var tFin = new Date().getTime();
+      if (xhr.status === 200 && xhr.responseText) {
+        var txt = xhr.responseText;
+        var anio = leerNumeroJson(txt, "year");
+        var mes = leerNumeroJson(txt, "month");
+        var dia = leerNumeroJson(txt, "day");
+        var hora = leerNumeroJson(txt, "hour");
+        var min = leerNumeroJson(txt, "minute");
+        var seg = leerNumeroJson(txt, "seconds");
+        var ms = leerNumeroJson(txt, "milliSeconds");
+        if (ms < 0) ms = 500;
+
+        if (anio > 2000 && mes >= 1 && dia >= 1 && hora >= 0) {
+          var latenciaMitad = Math.floor((tFin - tInicio) / 2);
+          var fechaApi = new Date(anio, mes - 1, dia, hora, min, seg, ms);
+          apiOffsetMs = (fechaApi.getTime() + latenciaMitad + 400) - tFin;
+          sincronizado = true;
+          guardarCookie("navidad_api_ms", apiOffsetMs, 7);
+          if (estadoTest === 0) {
+            elRed.innerHTML = "API OK" + textoAjusteManual();
+          }
+          actualizar();
+          return;
+        }
+      }
+      if (estadoTest === 0) {
+        elRed.innerHTML = (sincronizado ? "API cache" : "Hora local") + textoAjusteManual();
+      }
+    }
+  };
+
+  try {
+    xhr.open("GET", url, true);
+    xhr.send(null);
+  } catch (e) {
+    if (estadoTest === 0) {
+      elRed.innerHTML = (sincronizado ? "API cache" : "Hora local") + textoAjusteManual();
+    }
+  }
+}
+
+function formatearRestante(h, m, s) {
+  var totalSeg = (23 - h) * 3600 + (59 - m) * 60 + (60 - s);
+  if (totalSeg < 0) totalSeg = 0;
+  var remH = Math.floor(totalSeg / 3600);
+  var remM = Math.floor((totalSeg % 3600) / 60);
+  var remS = totalSeg % 60;
+  return "Faltan " + dos(remH) + ":" + dos(remM) + ":" + dos(remS);
+}
+
+function actualizarParpadeo(esFestejo, d) {
+  var elTitulo = document.getElementById("titulo");
+  var elEstado = document.getElementById("estado");
+  if (!esFestejo) {
+    elTitulo.className = "titulo";
+    elEstado.className = "estado";
+    return;
+  }
+  var medioSegPar = (Math.floor(d.getMilliseconds() / 500) % 2 === 0);
+  var claseFestejo = medioSegPar ? "festejo-on" : "festejo-off";
+  elTitulo.className = claseFestejo;
+  elEstado.className = claseFestejo;
+}
+
+function actualizar() {
+  var baseOffsetMs = (estadoTest > 0) ? simOffsetMs : (apiOffsetMs + (ajusteManualSeg * 1000));
+  var ahoraMs = (new Date().getTime()) + baseOffsetMs;
+  var d = new Date(ahoraMs);
+
+  var h = d.getHours();
+  var m = d.getMinutes();
+  var s = d.getSeconds();
+  var dia = d.getDate();
+  var mes = d.getMonth();
+  var anio = d.getFullYear();
+
+  document.getElementById("hora").innerHTML = dos(h) + ":" + dos(m) + ":" + dos(s);
+  document.getElementById("fecha").innerHTML = dia + " " + meses[mes] + " " + anio;
+
+  var esFestejo = (mes === 11 && dia === 25) || (mes === 0 && dia === 1);
+
+  var elTitulo = document.getElementById("titulo");
+  if ((mes === 11 && dia > 25) || (mes === 0 && dia === 1)) {
+    elTitulo.innerHTML = "* FELIZ ANO NUEVO *";
+  } else {
+    elTitulo.innerHTML = "* FELIZ NAVIDAD *";
+  }
+
+  var elEstado = document.getElementById("estado");
+  var msg = "Listo p/ 00:00:00";
+
+  if (mes === 11 && dia === 25) {
+    msg = "!YA ES NAVIDAD!";
+  } else if (mes === 0 && dia === 1) {
+    msg = "!FELIZ ANO NUEVO!";
+  } else if (mes === 11 && (dia === 24 || dia === 31)) {
+    msg = formatearRestante(h, m, s);
+  }
+
+  elEstado.innerHTML = msg;
+  actualizarParpadeo(esFestejo, d);
+}
+
+function iniciar() {
+  cargarEstadoCookies();
+  actualizar();
+  sincronizarApi();
+  setInterval(actualizar, 1000);
+  setInterval(function() {
+    var ahoraMs = (new Date().getTime()) + ((estadoTest > 0) ? simOffsetMs : (apiOffsetMs + (ajusteManualSeg * 1000)));
+    var d = new Date(ahoraMs);
+    var esFestejo = (d.getMonth() === 11 && d.getDate() === 25) || (d.getMonth() === 0 && d.getDate() === 1);
+    actualizarParpadeo(esFestejo, d);
+  }, 500);
+}
+</script>
+
+</body>
+</html>
